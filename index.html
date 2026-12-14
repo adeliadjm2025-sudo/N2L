@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Registro de Asistencia QR</title>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    body { font-family: Arial, sans-serif; background: #f4f5f4; margin: 0; padding: 30px; }
+    .card { max-width: 520px; margin: auto; background: #fff; border-radius: 12px;
+            box-shadow: 0 2px 10px rgba(0,0,0,.1); padding: 24px; text-align: center; }
+    h2 { margin-top: 0; }
+    #reader { width: 100%; }
+    #resultado { margin-top: 18px; padding: 16px; border-radius: 8px; font-size: 22px;
+                 font-weight: bold; min-height: 28px; }
+    .ok     { background: #e6f4ea; color: #137333; }
+    .salida { background: #e8f0fe; color: #1a56c4; }
+    .error  { background: #fce8e6; color: #c5221f; }
+    .info   { background: #f1f3f4; color: #444; }
+    #reloj { font-size: 18px; color: #555; margin-bottom: 12px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>Escáner de Asistencia</h2>
+    <div id="reloj"></div>
+    <div id="reader"></div>
+    <div id="resultado" class="info">Acerca tu código QR a la cámara</div>
+  </div>
+
+  <script>
+    // ⚙️ CONFIGURA ESTO
+    const API   = "https://script.google.com/macros/s/AKfycby-e7llRnKGtpkXvKZqos71r_8FEiVrizWl1zKfyKxaS7-5IFKxLQx7yVqTRXHL4EMc/exec";
+    const TOKEN = "B@lb0a_QR_2024_N2L"; // la misma que en Code.gs
+
+    const out = document.getElementById("resultado");
+    let ocupado = false;
+    let ultimoCodigo = "";
+    let ultimoTiempo = 0;
+    const ESPERA_MISMO_CODIGO_MS = 10000; // evita doble marcación del mismo QR
+
+    function mostrar(texto, clase) {
+      out.textContent = texto;
+      out.className = clase;
+    }
+
+    async function enviar(codigo) {
+      const ahora = Date.now();
+      if (ocupado) return;
+      if (codigo === ultimoCodigo && ahora - ultimoTiempo < ESPERA_MISMO_CODIGO_MS) return;
+
+      ocupado = true;
+      ultimoCodigo = codigo;
+      ultimoTiempo = ahora;
+      mostrar("Registrando...", "info");
+
+      try {
+        const r = await fetch(API, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" }, // evita preflight CORS
+          body: JSON.stringify({ codigo, token: TOKEN })
+        });
+        const { msg } = await r.json();
+        const clase = msg.startsWith("Error") ? "error"
+                    : msg.includes("SALIDA") ? "salida" : "ok";
+        mostrar(msg, clase);
+      } catch (e) {
+        mostrar("Sin conexión, intenta de nuevo", "error");
+        ultimoCodigo = ""; // permite reintentar de inmediato
+      }
+
+      setTimeout(() => {
+        ocupado = false;
+        mostrar("Acerca tu código QR a la cámara", "info");
+      }, 4000);
+    }
+
+    // Reloj en pantalla
+    setInterval(() => {
+      document.getElementById("reloj").textContent =
+        new Date().toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    }, 1000);
+
+    // Escáner en vivo
+    const scanner = new Html5QrcodeScanner("reader", {
+      fps: 10,
+      qrbox: { width: 250, height: 250 },
+      rememberLastUsedCamera: true
+    }, false);
+
+    scanner.render(
+      (texto) => enviar(texto.trim()),
+      () => {} // ignora los frames sin QR
+    );
+  </script>
+</body>
+</html>
